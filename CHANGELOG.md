@@ -9,7 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Clear messages for error codes ERR034 (banned proxy or VPN), ERR035 (daily international SMS limit) and ERR036 (emoji not supported).
 - Error code ERR037 (HTTPS required).
+
+### Fixed
+
+- Send SMS now reads your active country list from the coverage check, so numbers in countries without coverage are skipped before sending.
 
 ## [0.4.1] - 2026-11-27
 

@@ -27,6 +27,7 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError, sleep } from 'n8n-workflow';
 
 import {
+	getCoveragePrefixes,
 	kwtSmsApiRequest,
 	normalizePhone,
 	cleanMessage,
@@ -191,9 +192,7 @@ export class KwtSms implements INodeType {
 					let coveragePrefixes: string[] = [];
 					try {
 						const coverageResponse = await kwtSmsApiRequest.call(this, 'POST', '/coverage/');
-						if (Array.isArray(coverageResponse.coverage)) {
-							coveragePrefixes = coverageResponse.coverage as string[];
-						}
+						coveragePrefixes = getCoveragePrefixes(coverageResponse);
 					} catch (err) {
 						const error = err as Error & { description?: string };
 						const isNoCoverage =

@@ -52,6 +52,9 @@ export function getErrorMessage(code: string): string {
 		ERR031: 'Message rejected: prohibited content detected',
 		ERR032: 'Message rejected: spam detected',
 		ERR033: 'No active coverage. Contact kwtSMS to activate.',
+		ERR034: 'Your IP is a banned proxy or VPN. Send from a normal connection.',
+		ERR035: 'Daily international SMS limit reached.',
+		ERR036: 'Emoji are not supported. Remove them from the message.',
 		// 2026-12-10 10:21 +03: ERR037 added (live 2027-01-01), #466
 		ERR037: 'HTTPS required. Use https://www.kwtsms.com/API/ (HTTPS). Plain http is refused from 2027-01-01.',
 	};
@@ -125,6 +128,15 @@ export async function kwtSmsApiRequest(
 	}
 
 	return payload;
+}
+
+/**
+ * Returns the active country prefixes from a /coverage/ answer.
+ * The API sends them as `prefixes`; `coverage` is kept as a fallback.
+ */
+export function getCoveragePrefixes(response: IDataObject): string[] {
+	const list = Array.isArray(response.prefixes) ? response.prefixes : response.coverage;
+	return Array.isArray(list) ? list.map(String) : [];
 }
 
 /**

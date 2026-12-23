@@ -6,12 +6,12 @@ import {
 	NodeApiError,
 	IDataObject,
 } from 'n8n-workflow';
-// 2026-11-05 14:51 +03: version for the User-Agent comes from package.json, never a second copy, #939.
+// Version for the User-Agent comes from package.json, never a second copy.
 import { version } from '../../package.json';
 
 /**
  * User-Agent sent on every kwtSMS API call: integration name and version only, no personal data.
- * 2026-11-05 14:51 +03: lets kwtSMS count accounts per integration, #939.
+ * Lets kwtSMS count accounts per integration.
  */
 export const USER_AGENT = `kwtsms-n8n/${version}`;
 
@@ -45,17 +45,42 @@ export function getErrorMessage(code: string): string {
 		ERR025: 'Invalid number format. Use digits only, no + or 00 prefix.',
 		ERR026: 'No route for this country. Contact kwtSMS to activate.',
 		ERR027: 'HTML tags are not allowed in messages',
-		// 2026-10-22 15:34 +03: ERR028 text corrected. Duplicate SMS protection is opt-in per account with a per-account window, never a fixed 15 s.
+		// ERR028 text corrected. Duplicate SMS protection is opt-in per account with a per-account window, never a fixed 15 s.
 		ERR028: 'Sent to the same number too soon.',
 		ERR029: 'Message does not exist or invalid message ID',
 		ERR030: 'Message stuck in queue with error. Delete from queue to recover credits.',
 		ERR031: 'Message rejected: prohibited content detected',
 		ERR032: 'Message rejected: spam detected',
 		ERR033: 'No active coverage. Contact kwtSMS to activate.',
+		ERR034: 'Your IP is a banned proxy or VPN. Send from a normal connection.',
+		ERR035: 'Daily international SMS limit reached.',
+		ERR036: 'Emoji are not supported. Remove them from the message.',
+		// ERR037 added (live 2027-01-01)
+		ERR037: 'HTTPS required. Use https://www.kwtsms.com/API/ (HTTPS). Plain http is refused from 2027-01-01.',
 	};
 
 	return map[code] ?? `Unknown error (${code})`;
 }
+
+/** Shown when a send got no usable answer. It never asks for another try, because the SMS may be on its way. */
+export const UNKNOWN_SEND =
+	'kwtSMS did not confirm this send. The SMS may already be sent. Check the Sending Queue and the Archive in your kwtSMS account before you send it again.';
+
+/** Connection errors where the request never reached kwtSMS, so a new try is safe. */
+const NOT_CONNECTED = ['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH'];
+
+/** What was already sent for one input item, kept for the retries of the same execution. */
+export interface SendRecord extends IDataObject {
+	key: string;
+	sent: string[];
+	responses: IDataObject[];
+	/** Error text of a send without a usable answer; a retry shows it again and sends nothing. */
+	unknown?: string;
+	result?: IDataObject;
+}
+
+/** Thrown when a send got no usable answer: the SMS may be sent or not. */
+export class UnknownSendError extends NodeApiError {}
 
 /**
  * Sends a request to the kwtSMS API.
@@ -84,7 +109,7 @@ export async function kwtSmsApiRequest(
 			headers: {
 				'Content-Type': 'application/json',
 				'Accept': 'application/json',
-				// 2026-11-05 14:51 +03: identify the integration to kwtSMS, #939.
+				// Identify the integration to kwtSMS.
 				'User-Agent': USER_AGENT,
 			},
 			body,
@@ -92,17 +117,36 @@ export async function kwtSmsApiRequest(
 			ignoreHttpStatusErrors: true,
 		});
 	} catch (err) {
-		const error = err as Error;
+		const error = err as Error & { code?: string; cause?: { code?: string } };
+		const code = error.code ?? error.cause?.code ?? '';
+		if (endpoint === '/send/' && !NOT_CONNECTED.includes(code)) {
+			throw new UnknownSendError(this.getNode(), {
+				message: UNKNOWN_SEND,
+				// The code only: the full error text can carry advice to try again.
+				description: code ? `Connection error: ${code}` : 'Connection error',
+			});
+		}
 		throw new NodeApiError(this.getNode(), {
 			message: `kwtSMS API request failed: ${error.message}`,
 		});
 	}
 
+	const answer = response as IDataObject | null;
+	const isError =
+		answer !== null &&
+		typeof answer === 'object' &&
+		(answer.result === 'ERROR' || (!answer.result && /^ERR\d+$/.test(String(answer.code))));
+
+	if (endpoint === '/send/' && !isError && (answer === null || typeof answer !== 'object' || answer.result !== 'OK')) {
+		throw new UnknownSendError(this.getNode(), { message: UNKNOWN_SEND });
+	}
+
 	if (
-		response === null ||
+		!isError &&
+		(response === null ||
 		typeof response !== 'object' ||
 		Array.isArray(response) ||
-		typeof (response as IDataObject).result !== 'string'
+		typeof (response as IDataObject).result !== 'string')
 	) {
 		throw new NodeApiError(this.getNode(), {
 			message: 'Malformed response from kwtSMS API',
@@ -112,7 +156,7 @@ export async function kwtSmsApiRequest(
 
 	const payload = response as IDataObject;
 
-	if (payload.result === 'ERROR') {
+	if (isError) {
 		const errorCode = (payload.code as string) || (payload.errorCode as string) || 'UNKNOWN';
 		const errorMessage = getErrorMessage(errorCode);
 
@@ -123,6 +167,15 @@ export async function kwtSmsApiRequest(
 	}
 
 	return payload;
+}
+
+/**
+ * Returns the active country prefixes from a /coverage/ answer.
+ * The API sends them as `prefixes`; `coverage` is kept as a fallback.
+ */
+export function getCoveragePrefixes(response: IDataObject): string[] {
+	const list = Array.isArray(response.prefixes) ? response.prefixes : response.coverage;
+	return Array.isArray(list) ? list.map(String) : [];
 }
 
 /**
@@ -215,8 +268,8 @@ export function deduplicateNumbers(numbers: string[]): string[] {
  *
  * Examples:
  * - "99912345678" becomes "999****78"
- *   (2026-11-05 11:33 +03: example uses 99912345678, country code 999 is unassigned, instead
- *   of a sample Kuwait mobile that belongs to a real person, int-testnumber)
+ *   (example uses 99912345678, country code 999 is unassigned, instead
+ *   of a sample Kuwait mobile that belongs to a real person)
  * - "12345" becomes "***"
  *
  * @param phone - The phone number string to mask.

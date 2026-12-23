@@ -27,12 +27,15 @@ import type {
 import { NodeApiError, NodeConnectionTypes, NodeOperationError, sleep } from 'n8n-workflow';
 
 import {
+	getCoveragePrefixes,
+	UnknownSendError,
 	kwtSmsApiRequest,
 	normalizePhone,
 	cleanMessage,
 	deduplicateNumbers,
 	maskPhone,
 } from './GenericFunctions';
+import type { SendRecord } from './GenericFunctions';
 
 import {
 	smsOperations,
@@ -55,10 +58,10 @@ export class KwtSms implements INodeType {
 	description: INodeTypeDescription = {
 		displayName: 'kwtSMS',
 		name: 'kwtSms',
-		// 2026-11-27 16:09 +03: light + dark icon variants, n8n review of 0.4.0 (icon-prefer-themed-variants), task #1811.
+		// Light + dark icon variants, n8n review of 0.4.0 (icon-prefer-themed-variants).
 		icon: { light: 'file:kwtsms.svg', dark: 'file:kwtsms.dark.svg' },
 		group: ['output'],
-		// 2026-11-06 15:04 +03: version 2 moves Sender ID and Test Mode into Options; existing workflows stay on 1 (task #980).
+		// Version 2 moves Sender ID and Test Mode into Options; existing workflows stay on 1.
 		version: [1, 2],
 		defaultVersion: 2,
 		subtitle: '={{$parameter["operation"] + ": " + $parameter["resource"]}}',
@@ -131,8 +134,8 @@ export class KwtSms implements INodeType {
 				if (resource === 'sms' && operation === 'send') {
 					const rawTo = this.getNodeParameter('to', i) as string;
 					const rawMessage = this.getNodeParameter('message', i) as string;
-					// 2026-11-06 15:04 +03: version 2 reads the Options collection; an option not added keeps the old default
-					// (test mode ON, sender from credentials). Version 1 reads the old top-level fields (task #980).
+					// Version 2 reads the Options collection; an option not added keeps the old default
+					// (test mode ON, sender from credentials). Version 1 reads the old top-level fields.
 					let senderId: string;
 					let testMode: boolean;
 					if (this.getNode().typeVersion >= 2) {
@@ -175,6 +178,25 @@ export class KwtSms implements INodeType {
 						throw new NodeOperationError(this.getNode(), 'Message is empty after cleaning.');
 					}
 
+					// n8n runs the whole node again on "Retry On Fail". Keep what was sent, so a retry sends only the rest.
+					const context = this.getContext('node');
+					const recordName = `kwtsmsSend:${this.evaluateExpression('{{ $runIndex }}', i)}:${i}`;
+					// The fields as typed, not their values: a message with the time or a random code changes on each try.
+					const recordKey = JSON.stringify(this.getNode().parameters);
+					let record = context[recordName] as SendRecord | undefined;
+					if (!record || record.key !== recordKey) {
+						record = { key: recordKey, sent: [], responses: [] };
+						context[recordName] = record;
+					}
+					const waiting = uniqueNumbers.filter((num) => !(record as SendRecord).sent.includes(num));
+					if (record.result && waiting.length === 0) {
+						returnData.push({ json: record.result, pairedItem: { item: i } });
+						continue;
+					}
+					if (record.unknown) {
+						throw new NodeOperationError(this.getNode(), record.unknown);
+					}
+
 					// Use cached balance as a soft check; do not call /balance/ pre-send.
 					const staticData = this.getWorkflowStaticData('node');
 					const rawCached = staticData.balance;
@@ -191,15 +213,13 @@ export class KwtSms implements INodeType {
 					let coveragePrefixes: string[] = [];
 					try {
 						const coverageResponse = await kwtSmsApiRequest.call(this, 'POST', '/coverage/');
-						if (Array.isArray(coverageResponse.coverage)) {
-							coveragePrefixes = coverageResponse.coverage as string[];
-						}
+						coveragePrefixes = getCoveragePrefixes(coverageResponse);
 					} catch (err) {
 						const error = err as Error & { description?: string };
 						const isNoCoverage =
 							error.message?.includes('ERR033') || error.description?.includes('ERR033');
 						if (!isNoCoverage) {
-							// 2026-11-06 03:19 +03: n8n scanner rule require-node-api-error: wrap instead of re-throwing raw errors (n8n verification), n8n-verify
+							// n8n scanner rule require-node-api-error: wrap instead of re-throwing raw errors (n8n verification)
 							throw new NodeApiError(this.getNode(), err as JsonObject);
 						}
 						this.logger.warn(
@@ -208,12 +228,12 @@ export class KwtSms implements INodeType {
 					}
 
 					// Filter numbers by coverage (if coverage data available)
-					let numbersToSend = uniqueNumbers;
+					let numbersToSend = waiting;
 					const skippedNumbers: string[] = [];
 
 					if (coveragePrefixes.length > 0) {
 						numbersToSend = [];
-						for (const num of uniqueNumbers) {
+						for (const num of waiting) {
 							const hasRoute = coveragePrefixes.some((prefix) => num.startsWith(prefix));
 							if (hasRoute) {
 								numbersToSend.push(num);
@@ -226,7 +246,7 @@ export class KwtSms implements INodeType {
 						}
 					}
 
-					if (numbersToSend.length === 0) {
+					if (numbersToSend.length === 0 && record.responses.length === 0) {
 						throw new NodeOperationError(
 							this.getNode(),
 							'No numbers remain after coverage check. All numbers are to unsupported countries.',
@@ -239,7 +259,7 @@ export class KwtSms implements INodeType {
 						batches.push(numbersToSend.slice(j, j + MAX_NUMBERS_PER_BATCH));
 					}
 
-					const allResults: IDataObject[] = [];
+					const allResults = record.responses;
 					let latestBalance: number | undefined = cachedBalance;
 
 					for (let batchIndex = 0; batchIndex < batches.length; batchIndex++) {
@@ -257,8 +277,22 @@ export class KwtSms implements INodeType {
 							test: testMode ? '1' : '0',
 						};
 
-						const response = await kwtSmsApiRequest.call(this, 'POST', '/send/', sendBody);
+						let response: IDataObject;
+						try {
+							response = await kwtSmsApiRequest.call(this, 'POST', '/send/', sendBody);
+						} catch (err) {
+							const { message: reason } = err as Error;
+							if (record.sent.length === 0) {
+								if (err instanceof UnknownSendError) record.unknown = reason;
+								throw new NodeApiError(this.getNode(), err as JsonObject);
+							}
+							const total = record.sent.length + numbersToSend.length - batchIndex * MAX_NUMBERS_PER_BATCH;
+							const text = `${reason} (${record.sent.length} of ${total} numbers were already accepted before this error.)`;
+							if (err instanceof UnknownSendError) record.unknown = text;
+							throw new NodeOperationError(this.getNode(), text);
+						}
 						allResults.push(response);
+						record.sent.push(...batch);
 
 						const balanceAfter = response['balance-after'];
 						if (typeof balanceAfter === 'number' && Number.isFinite(balanceAfter)) {
@@ -277,20 +311,19 @@ export class KwtSms implements INodeType {
 						0,
 					);
 
-					returnData.push({
-						json: {
-							result: 'OK',
-							mode: testMode ? 'test' : 'live',
-							totalNumbersSent: totalSent,
-							totalPointsCharged: totalCharged,
-							balanceAfter: latestBalance ?? null,
-							batchesSent: allResults.length,
-							invalidInputs,
-							skippedNumbers: skippedNumbers.map(maskPhone),
-							batches: allResults,
-						},
-						pairedItem: { item: i },
-					});
+					record.sent.push(...skippedNumbers);
+					record.result = {
+						result: 'OK',
+						mode: testMode ? 'test' : 'live',
+						totalNumbersSent: totalSent,
+						totalPointsCharged: totalCharged,
+						balanceAfter: latestBalance ?? null,
+						batchesSent: allResults.length,
+						invalidInputs,
+						skippedNumbers: skippedNumbers.map(maskPhone),
+						batches: allResults,
+					};
+					returnData.push({ json: record.result, pairedItem: { item: i } });
 				}
 
 				// ----- Account: Get Balance -----
@@ -307,7 +340,7 @@ export class KwtSms implements INodeType {
 				}
 
 				// ----- Account: Get Coverage -----
-				// 2026-11-18 00:03 +03: SMS Get Status (/status/) and Get Delivery Report (/dlr/), Boss voice 1219, workqueue 82
+				// SMS Get Status (/status/) and Get Delivery Report (/dlr/)
 				else if (resource === 'sms' && (operation === 'getStatus' || operation === 'getDeliveryReport')) {
 					const msgid = (this.getNodeParameter('messageId', i) as string).trim();
 					if (!/^[A-Za-z0-9]+$/.test(msgid)) {
@@ -373,7 +406,7 @@ export class KwtSms implements INodeType {
 					});
 					continue;
 				}
-				// 2026-11-06 03:19 +03: n8n scanner rule require-node-api-error: wrap instead of re-throwing raw errors (n8n verification), n8n-verify
+				// n8n scanner rule require-node-api-error: wrap instead of re-throwing raw errors (n8n verification)
 				if (error instanceof NodeOperationError) {
 					throw new NodeOperationError(this.getNode(), error, { itemIndex: i });
 				}

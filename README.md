@@ -15,12 +15,12 @@ SMS gateway. Free, and a verified community node: available on n8n Cloud since 2
 
 All kwtSMS integrations: [kwtsms.com/integrations](https://www.kwtsms.com/integrations/)
 
-kwtSMS delivers to Zain, Ooredoo, stc and Virgin in Kuwait and to more than 200 countries, with your own Sender ID,
+kwtSMS delivers to Zain, Ooredoo, STC and Virgin in Kuwait and to more than 200 countries, with your own Sender ID,
 free API testing and credits that do not expire.
 
 ## Features
 
-- **Send SMS**: one or many recipients; more than 200 numbers are split into batches of 200, sent with a short delay between them.
+- **Send SMS**: one or many recipients; more than 200 numbers are split into batches of 200, sent with a short delay between them. With n8n's **Retry On Fail**, a retry sends only to the numbers that kwtSMS did not accept yet.
 - **Message status and delivery report**: look up a sent message by its message ID; delivery reports cover international numbers only.
 - **Account**: check balance, list the active country prefixes (coverage).
 - **Sender IDs**: list the approved Sender IDs on your account.

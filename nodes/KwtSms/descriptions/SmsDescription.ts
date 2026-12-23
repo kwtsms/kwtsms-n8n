@@ -27,7 +27,7 @@ export const smsOperations: INodeProperties[] = [
 				description: 'Send an SMS to one or more recipients',
 				action: 'Send an SMS',
 			},
-			// 2026-11-18 00:02 +03: Status and Delivery Report operations (API /status/ and /dlr/), Boss voice 1219, workqueue 82
+			// Status and Delivery Report operations (API /status/ and /dlr/)
 			{
 				name: 'Get Status',
 				value: 'getStatus',
@@ -46,7 +46,7 @@ export const smsOperations: INodeProperties[] = [
 ];
 
 export const smsFields: INodeProperties[] = [
-	// 2026-11-18 00:02 +03: message ID input for Get Status and Get Delivery Report, workqueue 82
+	// Message ID input for Get Status and Get Delivery Report
 	{
 		displayName: 'Message ID',
 		name: 'messageId',
@@ -54,7 +54,7 @@ export const smsFields: INodeProperties[] = [
 		required: true,
 		default: '',
 		placeholder: 'f4c841adee210f31307633ceaebff2ec',
-		// 2026-11-27 16:09 +03: 'ID' casing, n8n review of 0.4.0 (node-param-description-miscased-id), task #1811.
+		// 'ID' casing, n8n review of 0.4.0 (node-param-description-miscased-id).
 		description: 'The message ID returned by the Send operation',
 		displayOptions: {
 			show: {
@@ -69,7 +69,7 @@ export const smsFields: INodeProperties[] = [
 		type: 'string',
 		required: true,
 		default: '',
-		// 2026-11-05 11:33 +03: placeholder 965XXXXXXXX instead of a sample mobile number (sample numbers belong to real people), int-testnumber.
+		// Placeholder 965XXXXXXXX instead of a sample mobile number (sample numbers belong to real people).
 		placeholder: '965XXXXXXXX',
 		description:
 			'Recipient phone number(s). Comma-separated for multiple. International format, digits only.',
@@ -106,7 +106,7 @@ export const smsFields: INodeProperties[] = [
 		placeholder: 'KWT-SMS',
 		description:
 			'Sender ID for the message. Must be pre-approved on your kwtSMS account. Leave empty to use the default from credentials.',
-		// 2026-11-06 15:04 +03: node version 1 only; version 2 has it under Options (n8n manual review: optional fields in a collection).
+		// Node version 1 only; version 2 has it under Options (n8n manual review: optional fields in a collection).
 		displayOptions: {
 			show: {
 				resource: ['sms'],
@@ -120,11 +120,11 @@ export const smsFields: INodeProperties[] = [
 		name: 'testMode',
 		type: 'boolean',
 		default: true,
-		// 2026-10-22 15:34 +03: test mode holds credits until the queued test is deleted; the old "No credits consumed" was wrong.
+		// Test mode holds credits until the queued test is deleted; the old "No credits consumed" was wrong.
 		description:
-			// 2026-11-06 03:19 +03: boolean descriptions start with 'Whether' (n8n scanner rule), n8n-verify
+			// Boolean descriptions start with 'Whether' (n8n scanner rule)
 			'Whether to send in test mode. Messages are queued but not delivered. Credits are held until you delete them from the Sending Queue. Disable for production sends.',
-		// 2026-11-06 15:04 +03: node version 1 only (see Sender ID above).
+		// Node version 1 only (see Sender ID above).
 		displayOptions: {
 			show: {
 				resource: ['sms'],
@@ -133,7 +133,7 @@ export const smsFields: INodeProperties[] = [
 			},
 		},
 	},
-	// 2026-11-06 15:04 +03: node version 2: the optional Send fields in one Options collection (n8n manual review, task #980).
+	// Node version 2: the optional Send fields in one Options collection (n8n manual review).
 	// Defaults are unchanged when an option is not added: sender from the credentials, test mode ON.
 	{
 		displayName: 'Options',

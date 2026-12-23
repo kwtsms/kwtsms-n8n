@@ -23,6 +23,8 @@ test('send skips numbers outside the covered prefixes', async () => {
 		getNodeParameter: (name, _i, fallback) => (name in params ? params[name] : fallback),
 		getCredentials: async () => ({ defaultSenderId: 'KWT-SMS' }),
 		getWorkflowStaticData: () => ({}),
+		getContext: () => ({}),
+		evaluateExpression: () => 0,
 		getNode: () => ({ name: 'kwtSMS' }),
 		continueOnFail: () => false,
 		logger: { info() {}, warn() {}, error() {}, debug() {} },

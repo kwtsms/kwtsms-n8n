@@ -14,6 +14,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Retry On Fail no longer sends an SMS again to numbers that kwtSMS already accepted; a retry sends only the rest.
+- When kwtSMS does not confirm a send, the error says that the SMS may already be sent, and a retry does not send it again.
+- When a later batch fails, the error says how many numbers were already accepted.
 - Send SMS now reads your active country list from the coverage check, so numbers in countries without coverage are skipped before sending.
 
 ## [0.4.1] - 2026-11-27

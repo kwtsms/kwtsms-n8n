@@ -39,7 +39,7 @@ export const validationFields: INodeProperties[] = [
 		type: 'string',
 		required: true,
 		default: '',
-		// 2026-11-05 11:33 +03: placeholder 965XXXXXXXX instead of sample mobile numbers (they belong to real people), int-testnumber.
+		// Placeholder 965XXXXXXXX instead of sample mobile numbers (they belong to real people).
 		placeholder: '965XXXXXXXX,965XXXXXXXX',
 		description:
 			'Phone numbers to validate. Comma-separated. Numbers are normalized automatically.',

@@ -16,7 +16,7 @@ function setup(items, answers, { continueOnFail = false } = {}) {
 		getWorkflowStaticData: () => ({}),
 		getContext: () => nodeContext,
 		evaluateExpression: () => state.runIndex,
-		getNode: () => ({ name: 'kwtSMS', typeVersion: 1 }),
+		getNode: () => ({ name: 'kwtSMS', typeVersion: 1, parameters: { to: '={{ $json.to }}', message: '={{ $json.message }}' } }),
 		continueOnFail: () => continueOnFail,
 		logger: { info() {}, warn() {}, error() {}, debug() {} },
 		helpers: {
@@ -50,6 +50,36 @@ test('second item refused: the retry does not send the first item again', async 
 	const [items] = await run();
 	assert.deepStrictEqual(sent.flat(), ['99900000001', '99900000002', '99900000002']);
 	assert.strictEqual(items.length, 2);
+});
+
+test('a message that changes on each try: accepted numbers get no second SMS', async () => {
+	const item = { to: numbers(350).join(','), message: 'at 10:01' };
+	const { sent, run } = setup([item], [OK, { result: 'ERROR', code: 'ERR013' }]);
+	await assert.rejects(run(), /200 of 350/);
+	item.message = 'at 10:02';
+	await run();
+	assert.deepStrictEqual(sent.map((s) => s.length), [200, 150, 150]);
+});
+
+test('a message that changes after an unconfirmed send: the retry does not send', async () => {
+	const item = { to: '99900000001', message: 'code 111' };
+	const { sent, run } = setup([item], [throws('ECONNRESET')]);
+	await assert.rejects(run(), /may already be sent/);
+	item.message = 'code 222';
+	await assert.rejects(run(), /may already be sent/);
+	assert.strictEqual(sent.length, 1);
+});
+
+test('second batch unconfirmed: the retry still says how many were accepted', async () => {
+	const { sent, run } = setup([{ to: numbers(350).join(','), message: 'hi' }], [OK, throws('ETIMEDOUT')]);
+	await assert.rejects(run(), /may already be sent.*200 of 350/);
+	await assert.rejects(run(), /may already be sent.*200 of 350/);
+	assert.strictEqual(sent.length, 2);
+});
+
+test('connection error: the details carry the code and no advice to try again', async () => {
+	const { run } = setup([{ to: '99900000001', message: 'a' }], [throws('ETIMEDOUT')]);
+	await assert.rejects(run(), (e) => !/retry|try again/i.test(`${e.message} ${e.description}`) && /ETIMEDOUT/.test(`${e.description}`));
 });
 
 for (const [name, answer] of [

@@ -74,7 +74,8 @@ export interface SendRecord extends IDataObject {
 	key: string;
 	sent: string[];
 	responses: IDataObject[];
-	unknown: boolean;
+	/** Error text of a send without a usable answer; a retry shows it again and sends nothing. */
+	unknown?: string;
 	result?: IDataObject;
 }
 
@@ -119,7 +120,11 @@ export async function kwtSmsApiRequest(
 		const error = err as Error & { code?: string; cause?: { code?: string } };
 		const code = error.code ?? error.cause?.code ?? '';
 		if (endpoint === '/send/' && !NOT_CONNECTED.includes(code)) {
-			throw new UnknownSendError(this.getNode(), { message: UNKNOWN_SEND, description: error.message });
+			throw new UnknownSendError(this.getNode(), {
+				message: UNKNOWN_SEND,
+				// The code only: the full error text can carry advice to try again.
+				description: code ? `Connection error: ${code}` : 'Connection error',
+			});
 		}
 		throw new NodeApiError(this.getNode(), {
 			message: `kwtSMS API request failed: ${error.message}`,

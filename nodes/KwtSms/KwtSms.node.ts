@@ -28,7 +28,6 @@ import { NodeApiError, NodeConnectionTypes, NodeOperationError, sleep } from 'n8
 
 import {
 	getCoveragePrefixes,
-	UNKNOWN_SEND,
 	UnknownSendError,
 	kwtSmsApiRequest,
 	normalizePhone,
@@ -182,10 +181,11 @@ export class KwtSms implements INodeType {
 					// n8n runs the whole node again on "Retry On Fail". Keep what was sent, so a retry sends only the rest.
 					const context = this.getContext('node');
 					const recordName = `kwtsmsSend:${this.evaluateExpression('{{ $runIndex }}', i)}:${i}`;
-					const recordKey = JSON.stringify([senderId, message, testMode]);
+					// The fields as typed, not their values: a message with the time or a random code changes on each try.
+					const recordKey = JSON.stringify(this.getNode().parameters);
 					let record = context[recordName] as SendRecord | undefined;
-					if (record?.key !== recordKey) {
-						record = { key: recordKey, sent: [], responses: [], unknown: false };
+					if (!record || record.key !== recordKey) {
+						record = { key: recordKey, sent: [], responses: [] };
 						context[recordName] = record;
 					}
 					const waiting = uniqueNumbers.filter((num) => !(record as SendRecord).sent.includes(num));
@@ -194,7 +194,7 @@ export class KwtSms implements INodeType {
 						continue;
 					}
 					if (record.unknown) {
-						throw new NodeOperationError(this.getNode(), UNKNOWN_SEND);
+						throw new NodeOperationError(this.getNode(), record.unknown);
 					}
 
 					// Use cached balance as a soft check; do not call /balance/ pre-send.
@@ -281,15 +281,15 @@ export class KwtSms implements INodeType {
 						try {
 							response = await kwtSmsApiRequest.call(this, 'POST', '/send/', sendBody);
 						} catch (err) {
-							record.unknown = err instanceof UnknownSendError;
+							const { message: reason } = err as Error;
 							if (record.sent.length === 0) {
+								if (err instanceof UnknownSendError) record.unknown = reason;
 								throw new NodeApiError(this.getNode(), err as JsonObject);
 							}
 							const total = record.sent.length + numbersToSend.length - batchIndex * MAX_NUMBERS_PER_BATCH;
-							throw new NodeOperationError(
-								this.getNode(),
-								`${(err as Error).message} (${record.sent.length} of ${total} numbers were already accepted before this error.)`,
-							);
+							const text = `${reason} (${record.sent.length} of ${total} numbers were already accepted before this error.)`;
+							if (err instanceof UnknownSendError) record.unknown = text;
+							throw new NodeOperationError(this.getNode(), text);
 						}
 						allResults.push(response);
 						record.sent.push(...batch);

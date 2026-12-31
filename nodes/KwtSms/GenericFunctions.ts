@@ -27,7 +27,6 @@ export function getErrorMessage(code: string): string {
 		ERR002: 'Missing required parameter',
 		ERR003: 'Authentication failed. Check your API username and password.',
 		ERR004: 'This account does not have API access',
-		ERR005: 'Account is blocked',
 		ERR006: 'No valid phone numbers provided',
 		ERR007: 'Too many numbers. Maximum 200 per request.',
 		ERR008: 'Sender ID is banned',

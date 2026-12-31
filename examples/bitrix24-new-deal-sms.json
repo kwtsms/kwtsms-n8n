@@ -1,0 +1,256 @@
+{
+  "name": "Bitrix24: SMS for a new deal (kwtSMS)",
+  "active": false,
+  "settings": {},
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Bitrix24 event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "bitrix24-new-deal",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "webhookId": "bitrix24-new-deal"
+    },
+    {
+      "id": "2",
+      "name": "From my Bitrix24?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "t",
+              "leftValue": "={{ $json.body['auth[application_token]'] ?? $json.body.auth?.application_token ?? '' }}",
+              "rightValue": "PASTE-YOUR-APPLICATION-TOKEN",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "3",
+      "name": "Get deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://YOUR-PORTAL.bitrix24.com/rest/1/YOUR-WEBHOOK-SECRET/crm.deal.get.json",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "={{ $json.body['data[FIELDS][ID]'] ?? $json.body.data.FIELDS.ID }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "4",
+      "name": "Has a contact?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ Number($json.result.CONTACT_ID || 0) }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "5",
+      "name": "Get contact",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://YOUR-PORTAL.bitrix24.com/rest/1/YOUR-WEBHOOK-SECRET/crm.contact.get.json",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "id",
+              "value": "={{ $json.result.CONTACT_ID }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "6",
+      "name": "Has a phone?",
+      "type": "n8n-nodes-base.filter",
+      "typeVersion": 2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict"
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "p",
+              "leftValue": "={{ $json.result.PHONE?.[0]?.VALUE ?? '' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "7",
+      "name": "Send SMS",
+      "type": "n8n-nodes-kwtsms.kwtSms",
+      "typeVersion": 2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "resource": "sms",
+        "operation": "send",
+        "to": "={{ $json.result.PHONE[0].VALUE }}",
+        "message": "=Hi {{ $json.result.NAME }}, thank you. We received your order no. {{ $('Get deal').item.json.result.ID }}.",
+        "options": {
+          "testMode": true
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Bitrix24 event": {
+      "main": [
+        [
+          {
+            "node": "From my Bitrix24?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "From my Bitrix24?": {
+      "main": [
+        [
+          {
+            "node": "Get deal",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get deal": {
+      "main": [
+        [
+          {
+            "node": "Has a contact?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a contact?": {
+      "main": [
+        [
+          {
+            "node": "Get contact",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get contact": {
+      "main": [
+        [
+          {
+            "node": "Has a phone?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has a phone?": {
+      "main": [
+        [
+          {
+            "node": "Send SMS",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  }
+}
